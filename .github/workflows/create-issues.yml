@@ -1,0 +1,52 @@
+name: Create Issues from Approved Proposals
+
+on:
+  push:
+    paths:
+      - 'proposals/approved/*.md'
+
+jobs:
+  create-issues:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Create Issues from new approved files
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { execSync } = require('child_process');
+            const fs = require('fs');
+
+            const changed = execSync('git diff --name-only HEAD~1 HEAD -- proposals/approved/')
+              .toString().trim().split('\n').filter(f => f.endsWith('.md'));
+
+            for (const file of changed) {
+              if (!fs.existsSync(file)) continue;
+              const content = fs.readFileSync(file, 'utf8');
+
+              // Parse title from first heading
+              const titleMatch = content.match(/^#\s+(.+)$/m);
+              const title = titleMatch ? titleMatch[1].trim() : file;
+
+              // Parse labels
+              const labelsMatch = content.match(/^\*\*Labels:\*\*\s*(.+)$/m);
+              const labels = labelsMatch
+                ? labelsMatch[1].split(',').map(l => l.trim()).filter(Boolean)
+                : ['approved'];
+
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body: content,
+                labels,
+              });
+
+              console.log(`Created issue: ${title}`);
+            }
